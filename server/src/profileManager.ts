@@ -1369,10 +1369,13 @@ export class ProfileManager {
       }
       try {
         process.kill(pid, 0);
-        return true;
       } catch {
         await fs.rm(sessionPath, { force: true });
+        continue;
       }
+      if (await isLaunchRunner(pid, path.join(this.projectRuntimeDir(projectPath), "launch.cjs"))) return true;
+      // PID was reused by an unrelated process (e.g. after a reboot): the pid file is stale.
+      await fs.rm(sessionPath, { force: true });
     }
     return false;
   }
@@ -1404,6 +1407,20 @@ export class ProfileManager {
     ].join("\n");
     await fs.writeFile(runnerPath, source, { mode: 0o700 });
     return runnerPath;
+  }
+}
+
+/**
+ * True when `pid` is our launch runner. A pid file outlives a reboot, and the OS may
+ * hand its number to an unrelated process, so liveness alone is not enough. When the
+ * command line cannot be read (no `ps`, e.g. Windows), assume it is ours, as before.
+ */
+async function isLaunchRunner(pid: number, runnerPath: string): Promise<boolean> {
+  try {
+    const { stdout } = await execFileAsync("ps", ["-o", "command=", "-p", String(pid)]);
+    return stdout.includes(runnerPath);
+  } catch {
+    return true;
   }
 }
 
