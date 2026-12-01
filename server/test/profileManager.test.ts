@@ -686,6 +686,35 @@ describe("Codex instructions", () => {
     expect(overview.capabilities.filter((item) => item.kind === "instruction")).toHaveLength(1);
   });
 
+  it("keeps a renamed entry 'same' and marks a symlinked import as included", async () => {
+    const env = await makeTempEnv();
+    const manager = new ProfileManager(env.ctx);
+    const shared = path.join(env.home, "AGENTS.md");
+    const global = path.join(env.home, ".claude", "CLAUDE.md");
+    const codexGlobal = path.join(env.home, ".codex", "AGENTS.md");
+    await fs.mkdir(path.dirname(global), { recursive: true });
+    await fs.mkdir(path.dirname(codexGlobal), { recursive: true });
+    await fs.writeFile(shared, "Shared rules.\n");
+    await fs.writeFile(global, "@~/AGENTS.md\n");
+    await fs.symlink(shared, codexGlobal);
+
+    let candidates = await manager.scanFolder(env.ctx.projectsDir);
+    const [imported] = await manager.commitCatalogImport([candidates.find((item) => item.sourcePath === global)!.id]);
+    await manager.updateCapability(imported.id, { name: "Global instructions" });
+
+    candidates = await manager.scanFolder(env.ctx.projectsDir);
+    expect(candidates.find((item) => item.sourcePath === global)!.catalog).toEqual({
+      id: imported.id,
+      name: "Global instructions",
+      status: "same"
+    });
+    expect(candidates.find((item) => item.sourcePath === codexGlobal)!.catalog).toEqual({
+      id: imported.id,
+      name: "Global instructions",
+      status: "included"
+    });
+  });
+
   it("reads Codex's global instructions from CODEX_HOME, preferring AGENTS.override.md", async () => {
     const env = await makeTempEnv();
     const codexHome = path.join(env.root, "codex-home");
@@ -734,6 +763,25 @@ describe("Codex instructions", () => {
     expect((await manager.getOverview()).assignments[0].state).toBe("applied");
 
     await fs.writeFile(shared, "Shared rules, edited.\n");
+    expect((await manager.getOverview()).assignments[0].state).toBe("applied");
+  });
+
+  it("drops a section left empty once Codex's global file is skipped", async () => {
+    const env = await makeTempEnv();
+    const manager = new ProfileManager(env.ctx);
+    const shared = path.join(env.home, "AGENTS.md");
+    await fs.writeFile(shared, "Shared rules.\n");
+    await fs.symlink(shared, path.join(env.home, ".codex", "AGENTS.md"));
+    const global = await manager.createCapability({ kind: "instruction", name: "Global", content: "@~/AGENTS.md\n" });
+    const lean = await manager.createCapability({ kind: "instruction", name: "Lean", content: "Write less.\n" });
+    const profile = await manager.createProfile({ name: "Both", capabilityIds: [global.id, lean.id] });
+
+    await manager.applyProfile(profile.id, env.project);
+
+    const codex = await fs.readFile(path.join(env.project, "AGENTS.override.md"), "utf8");
+    expect(codex).not.toContain("## Global");
+    expect(codex).toContain("## Lean\n\nWrite less.");
+    expect(await fs.readFile(path.join(env.project, "CLAUDE.local.md"), "utf8")).toContain("## Global");
     expect((await manager.getOverview()).assignments[0].state).toBe("applied");
   });
 });

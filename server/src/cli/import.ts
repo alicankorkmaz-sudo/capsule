@@ -89,7 +89,7 @@ function candidateTable(candidates: ImportCandidate[]): string {
       candidate.id,
       candidate.kind,
       candidate.scope,
-      candidate.catalog ? (candidate.catalog.status === "same" ? "yes" : "changed") : "new",
+      candidate.catalog ? ({ same: "yes", changed: "changed", included: "included" } as const)[candidate.catalog.status] : "new",
       candidate.name,
       candidate.imports?.length
         ? `${candidate.sourcePath} (imports ${candidate.imports.map((item) => item.path).join(", ")})`

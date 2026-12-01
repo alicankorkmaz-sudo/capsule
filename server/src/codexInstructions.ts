@@ -49,7 +49,33 @@ export async function expandInstructionImports(
   const warnings: string[] = [];
   const skip = new Set(options.alreadyLoaded ?? []);
   const expanded = await expand(text, baseDir, homeDir, [], warnings, skip);
-  return { text: expanded, warnings };
+  // A section whose only content was a skipped import would be left as a bare heading.
+  return { text: expanded === text ? expanded : dropEmptySections(expanded), warnings };
+}
+
+/** Removes `## ` headings with nothing but blank lines before the next heading or the end. */
+function dropEmptySections(text: string): string {
+  const lines = text.split("\n");
+  const out: string[] = [];
+  let fence: string | undefined;
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (fenceMatch) {
+      if (!fence) fence = fenceMatch[1][0];
+      else if (fenceMatch[1][0] === fence) fence = undefined;
+    }
+    if (!fence && /^## /.test(line)) {
+      let next = index + 1;
+      while (next < lines.length && !lines[next].trim()) next++;
+      if (next === lines.length || /^#{1,2} /.test(lines[next])) {
+        index = next - 1;
+        continue;
+      }
+    }
+    out.push(line);
+  }
+  return out.join("\n");
 }
 
 async function expand(

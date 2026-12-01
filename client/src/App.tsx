@@ -1311,7 +1311,7 @@ function recommendedForCatalog(item: ImportCandidate): boolean {
 function CandidateRow(props: { item: ImportCandidate; selected: boolean; onToggle: () => void }) {
   const { item } = props;
   const meta = KIND_META[item.kind]; const Icon = meta.icon;
-  return <button className={props.selected ? "selected" : ""} onClick={props.onToggle}><span className={`kindIcon ${meta.color}`}><Icon size={16} /></span><span><strong>{item.name}{item.catalog && <span className={`metaTag${item.catalog.status === "changed" ? " warn" : ""}`} title={`Catalog entry: ${item.catalog.name}`}>{item.catalog.status === "same" ? "In catalog" : "In catalog · source changed, use Sync"}</span>}</strong><small>{item.sourcePath}</small>
+  return <button className={props.selected ? "selected" : ""} onClick={props.onToggle}><span className={`kindIcon ${meta.color}`}><Icon size={16} /></span><span><strong>{item.name}{item.catalog && <span className={`metaTag${item.catalog.status === "changed" ? " warn" : ""}`} title={`Catalog entry: ${item.catalog.name}`}>{item.catalog.status === "same" ? "In catalog" : item.catalog.status === "included" ? `Included in ${item.catalog.name}` : "In catalog · source changed, use Sync"}</span>}</strong><small>{item.sourcePath}</small>
     {item.imports?.length ? <span className="importTree">{item.imports.map((entry) => <small key={entry.path}>↳ {entry.path}{entry.exists ? "" : " (missing)"}</small>)}</span> : null}</span><span className="checkBox">{props.selected && <Check size={14} />}</span></button>;
 }
 

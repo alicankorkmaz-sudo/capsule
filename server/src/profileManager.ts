@@ -173,7 +173,8 @@ export interface ImportCandidate {
    * linked source or identical content. `changed` means the source differs
    * from the catalog copy (use sync rather than importing again).
    */
-  catalog?: { id: string; name: string; status: "same" | "changed" };
+  /** same/changed: this source is the entry; included: an entry already @imports it. */
+  catalog?: { id: string; name: string; status: "same" | "changed" | "included" };
   /** Files an instruction pulls in through `@path` imports. */
   imports?: Array<{ path: string; exists: boolean }>;
 }
@@ -1178,11 +1179,12 @@ export class ProfileManager {
       if (warnings.length) result.warnings = warnings;
       const existing = findImportedCapability(store, descriptor, preview);
       if (existing) {
-        result.catalog = {
-          id: existing.id,
-          name: existing.name,
-          status: capabilityFingerprint(existing) === fingerprint ? "same" : "changed"
-        };
+        // A renamed entry is still the same content: compare under the candidate's name.
+        const same = capabilityFingerprint({ ...existing, name: preview.name } as Capability) === fingerprint;
+        result.catalog = { id: existing.id, name: existing.name, status: same ? "same" : "changed" };
+      } else if (preview.kind === "instruction") {
+        const includer = await findIncludingInstruction(store, descriptor.sourcePath, this.ctx.homeDir);
+        if (includer) result.catalog = { id: includer.id, name: includer.name, status: "included" };
       }
       if (preview.kind === "instruction") {
         result.imports = await listInstructionImports(
@@ -1631,6 +1633,24 @@ function findImportedCapability(
       Boolean(item.sourcePath) &&
       path.resolve(item.sourcePath!) === linked
   );
+}
+
+/** A catalog instruction that already @imports this file (by realpath, so symlinks count). */
+async function findIncludingInstruction(
+  store: ProfileStore,
+  filePath: string,
+  homeDir: string
+): Promise<Capability | undefined> {
+  const real = async (value: string) => fs.realpath(value).catch(() => path.resolve(value));
+  const target = await real(filePath);
+  for (const item of Object.values(store.capabilities)) {
+    if (item.kind !== "instruction") continue;
+    const baseDir = item.sourcePath ? path.dirname(item.sourcePath) : homeDir;
+    for (const entry of await listInstructionImports(item.content, baseDir, homeDir)) {
+      if (entry.exists && (await real(entry.path)) === target) return item;
+    }
+  }
+  return undefined;
 }
 
 function descriptorSourcePath(descriptor: ImportDescriptor): string | undefined {

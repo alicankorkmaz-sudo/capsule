@@ -147,7 +147,7 @@ export interface ImportCandidate {
   summary?: string;
   warnings?: string[];
   scope: "global" | "project";
-  catalog?: { id: string; name: string; status: "same" | "changed" };
+  catalog?: { id: string; name: string; status: "same" | "changed" | "included" };
   imports?: Array<{ path: string; exists: boolean }>;
 }
 
