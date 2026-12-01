@@ -13,7 +13,8 @@ import type {
 import { effectiveCapabilityIds } from "./profileInheritance";
 import { customPluginsRoot, readProfileStore } from "./profileStorage";
 import { backupsDir, pathExists, readTextIfExists } from "./storage";
-import { codexCopyIsStale } from "./codexInstructions";
+import { codexCopyIsStale, listInstructionImports } from "./codexInstructions";
+import { claudeConfigDir, codexGlobalInstructionsPath } from "./paths";
 
 /**
  * `caps doctor`: a read-only audit of the catalog, profiles and assignments.
@@ -58,6 +59,7 @@ export async function runDoctor(ctx: RuntimeContext, options: DoctorOptions = {}
   issues.push(...(await checkCustomPlugins(audit)));
   issues.push(...(await checkMcpCommands(audit)));
   issues.push(...(await checkAssignments(audit)));
+  issues.push(...(await checkCodexGlobalImports(ctx)));
   issues.push(...(await checkHooks(audit)));
   issues.push(...(await checkSkillFiles(audit)));
   issues.push(...(await checkSkillCrossReferences(audit)));
@@ -217,7 +219,7 @@ async function checkInstalledPlugins(audit: Audit, overridePath?: string): Promi
   const plugins = audit.capabilities.filter((item) => item.kind === "installed-plugin");
   if (!plugins.length) return [];
   const inventoryPath =
-    overridePath ?? path.join(audit.ctx.homeDir, ".claude", "plugins", "installed_plugins.json");
+    overridePath ?? path.join(claudeConfigDir(audit.ctx), "plugins", "installed_plugins.json");
   const installed = await readInstalledPluginIds(inventoryPath);
   if (!installed) {
     return [
@@ -367,6 +369,29 @@ async function checkAssignments(audit: Audit): Promise<DoctorIssue[]> {
     }
   }
   return issues;
+}
+
+/**
+ * Codex reads its global instruction file literally, so an `@path` import in
+ * it reaches Codex as that one line, not the file it names.
+ */
+async function checkCodexGlobalImports(ctx: RuntimeContext): Promise<DoctorIssue[]> {
+  const filePath = await codexGlobalInstructionsPath(ctx);
+  const text = await readTextIfExists(filePath);
+  if (text === undefined) return [];
+  const imports = await listInstructionImports(text, path.dirname(filePath), ctx.homeDir);
+  const direct = imports.filter((item) => item.exists);
+  if (!direct.length) return [];
+  return [
+    {
+      severity: "warn",
+      code: "codex-global-imports",
+      message:
+        `${filePath} uses @imports (${direct.map((item) => path.basename(item.path)).join(", ")}), ` +
+        "but Codex does not follow them and sees only the @ lines.",
+      hint: "Paste the imported text into the file, or symlink it to the file you share with Claude."
+    }
+  ];
 }
 
 // ---------------------------------------------------------------------------

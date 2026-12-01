@@ -650,4 +650,52 @@ describe("Codex instructions", () => {
       manager.writeInstructionSourceFile(instruction.id, path.join(env.home, ".zshrc"), "x")
     ).rejects.toThrow("not a source or import");
   });
+
+  it("labels scan results by scope, catalog match and @imports, and never imports a linked source twice", async () => {
+    const env = await makeTempEnv();
+    const manager = new ProfileManager(env.ctx);
+    const shared = path.join(env.home, "AGENTS.md");
+    const global = path.join(env.home, ".claude", "CLAUDE.md");
+    const projectDir = path.join(env.ctx.projectsDir, "app");
+    const projectFile = path.join(projectDir, "CLAUDE.md");
+    await fs.mkdir(path.dirname(global), { recursive: true });
+    await fs.mkdir(projectDir, { recursive: true });
+    await fs.writeFile(shared, "Shared rules.\n");
+    await fs.writeFile(global, "@~/AGENTS.md\n");
+    await fs.writeFile(projectFile, "# App\n");
+
+    let candidates = await manager.scanFolder(env.ctx.projectsDir);
+    const globalCandidate = candidates.find((item) => item.sourcePath === global)!;
+    const projectCandidate = candidates.find((item) => item.sourcePath === projectFile)!;
+    expect(globalCandidate.scope).toBe("global");
+    expect(globalCandidate.imports).toEqual([{ path: shared, exists: true }]);
+    expect(projectCandidate.scope).toBe("project");
+    expect(candidates.some((item) => item.sourcePath === shared)).toBe(false);
+    expect(globalCandidate.catalog).toBeUndefined();
+
+    const [imported] = await manager.commitCatalogImport([projectCandidate.id]);
+    await manager.updateCapability(imported.id, { content: "# App, cleaned\n" });
+    await fs.writeFile(projectFile, "# App, edited at the source\n");
+
+    candidates = await manager.scanFolder(env.ctx.projectsDir);
+    const again = candidates.find((item) => item.sourcePath === projectFile)!;
+    expect(again.catalog).toEqual({ id: imported.id, name: imported.name, status: "changed" });
+    const [reused] = await manager.commitCatalogImport([again.id]);
+    expect(reused.id).toBe(imported.id);
+    const overview = await manager.getOverview();
+    expect(overview.capabilities.filter((item) => item.kind === "instruction")).toHaveLength(1);
+  });
+
+  it("reads Codex's global instructions from CODEX_HOME, preferring AGENTS.override.md", async () => {
+    const env = await makeTempEnv();
+    const codexHome = path.join(env.root, "codex-home");
+    await fs.mkdir(codexHome, { recursive: true });
+    await fs.writeFile(path.join(codexHome, "AGENTS.md"), "Plain.\n");
+    await fs.writeFile(path.join(codexHome, "AGENTS.override.md"), "Override.\n");
+    const manager = new ProfileManager({ ...env.ctx, codexHome });
+
+    const candidates = await manager.scanFolder(env.ctx.projectsDir);
+    const codex = candidates.filter((item) => item.scope === "global" && item.kind === "instruction");
+    expect(codex.map((item) => item.sourcePath)).toEqual([path.join(codexHome, "AGENTS.override.md")]);
+  });
 });

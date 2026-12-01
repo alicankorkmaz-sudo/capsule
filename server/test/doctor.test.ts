@@ -557,4 +557,13 @@ describe("caps doctor", () => {
     expect((response.json() as DoctorIssue[]).map((issue) => issue.code)).toContain("profile-capability-missing");
     await app.close();
   });
+
+  it("warns when Codex's global AGENTS.md relies on @imports", async () => {
+    const env = await makeTempEnv();
+    await fs.writeFile(path.join(env.home, "RTK.md"), "Rules.\n");
+    await fs.writeFile(path.join(env.home, ".codex", "AGENTS.md"), "@~/RTK.md\n");
+    const issues = byCode(await runDoctor(env.ctx, { env: {} }), "codex-global-imports");
+    expect(issues).toHaveLength(1);
+    expect(issues[0].message).toContain("RTK.md");
+  });
 });

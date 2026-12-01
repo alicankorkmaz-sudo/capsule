@@ -89,6 +89,10 @@ export interface RuntimeContext {
   cwd: string;
   appDir: string;
   projectsDir: string;
+  /** Codex's home (`$CODEX_HOME`); defaults to `~/.codex`. */
+  codexHome?: string;
+  /** Claude Code's config dir (`$CLAUDE_CONFIG_DIR`); defaults to `~/.claude`. */
+  claudeConfigDir?: string;
 }
 
 export interface ProjectEntry {

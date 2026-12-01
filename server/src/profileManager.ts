@@ -42,6 +42,7 @@ import {
   expandInstructionImports,
   listInstructionImports
 } from "./codexInstructions";
+import { claudeConfigDir, codexGlobalInstructionsPath, codexHomeDir } from "./paths";
 import {
   assertValidExtends,
   directChildren,
@@ -159,6 +160,16 @@ export interface ImportCandidate {
   summary?: string;
   /** Problems found while reading the source, e.g. skill files that were skipped. */
   warnings?: string[];
+  /** Global config (read in every project) or one project's own files. */
+  scope: "global" | "project";
+  /**
+   * The catalog entry this candidate already corresponds to, by import id,
+   * linked source or identical content. `changed` means the source differs
+   * from the catalog copy (use sync rather than importing again).
+   */
+  catalog?: { id: string; name: string; status: "same" | "changed" };
+  /** Files an instruction pulls in through `@path` imports. */
+  imports?: Array<{ path: string; exists: boolean }>;
 }
 
 interface ImportDescriptor {
@@ -186,8 +197,19 @@ export class ProfileManager {
   async getOverview(projectPath?: string) {
     const store = await readProfileStore(this.ctx);
     const assignments = await this.assignmentStatuses(store);
+    const capabilities = await Promise.all(
+      listCapabilities(store).map(async (item) => {
+        const masked = maskCapability(item);
+        if (item.kind !== "instruction") return masked;
+        const base = item.sourcePath ? path.dirname(path.resolve(item.sourcePath)) : this.ctx.homeDir;
+        const imports = await listInstructionImports(item.content, base, this.ctx.homeDir, {
+          absoluteOnly: !item.sourcePath
+        }).catch(() => []);
+        return imports.length ? { ...masked, imports } : masked;
+      })
+    );
     return {
-      capabilities: listCapabilities(store).map(maskCapability),
+      capabilities,
       profiles: listProfiles(store).map((profile) => summarizeProfile(store, profile)),
       assignments,
       selectedAssignment: projectPath
@@ -1021,12 +1043,17 @@ export class ProfileManager {
     includeGlobal: boolean,
     includeInstalledPlugins: boolean
   ): Promise<ImportCandidate[]> {
-    const candidates: ImportCandidate[] = [];
+    const candidates: Array<Omit<ImportCandidate, "scope">> = [];
+    const globalIds = new Set<string>();
+    const pushGlobal = (candidate: Omit<ImportCandidate, "scope">) => {
+      globalIds.add(candidate.id);
+      candidates.push(candidate);
+    };
     let installedPlugins: InstalledPlugin[] = [];
     if (includeInstalledPlugins) {
       installedPlugins = await this.discoverInstalledPlugins().catch(() => []);
       for (const plugin of installedPlugins) {
-        candidates.push(this.importCandidate("installed-plugin", plugin.id, plugin.installPath, { pluginId: plugin.id }));
+        pushGlobal(this.importCandidate("installed-plugin", plugin.id, plugin.installPath, { pluginId: plugin.id }));
       }
     }
 
@@ -1041,11 +1068,14 @@ export class ProfileManager {
       if (!server.enabled) continue;
       if (!includeGlobal && !server.projectPath) continue;
       if (server.projectPath && allowedProjects.size && !allowedProjects.has(path.resolve(server.projectPath))) continue;
-      candidates.push(this.importCandidate("mcp", server.name, server.sourcePath, { serverId: server.id }));
+      const candidate = this.importCandidate("mcp", server.name, server.sourcePath, { serverId: server.id });
+      if (server.projectPath) candidates.push(candidate);
+      else pushGlobal(candidate);
     }
 
+    const globalSettingsPath = path.join(claudeConfigDir(this.ctx), "settings.json");
     const settingsPaths = [
-      ...(includeGlobal ? [path.join(this.ctx.homeDir, ".claude", "settings.json")] : []),
+      ...(includeGlobal ? [globalSettingsPath] : []),
       ...projectPaths.flatMap((projectPath) => [
         path.join(projectPath, ".claude", "settings.json"),
         path.join(projectPath, ".claude", "settings.local.json")
@@ -1056,18 +1086,19 @@ export class ProfileManager {
       for (const [event, groups] of Object.entries(asRecord(doc.hooks))) {
         if (!Array.isArray(groups)) continue;
         groups.forEach((_group, index) => {
-          candidates.push(this.importCandidate("hook", `${event} hook ${index + 1}`, settingsPath, { event, index }));
+          const candidate = this.importCandidate("hook", `${event} hook ${index + 1}`, settingsPath, { event, index });
+          if (settingsPath === globalSettingsPath) pushGlobal(candidate);
+          else candidates.push(candidate);
         });
       }
     }
+    const globalSkillRoots = [
+      path.join(claudeConfigDir(this.ctx), "skills"),
+      path.join(codexHomeDir(this.ctx), "skills"),
+      path.join(this.ctx.homeDir, ".agents", "skills")
+    ];
     const skillRoots = [
-      ...(includeGlobal
-        ? [
-            path.join(this.ctx.homeDir, ".claude", "skills"),
-            path.join(this.ctx.homeDir, ".codex", "skills"),
-            path.join(this.ctx.homeDir, ".agents", "skills")
-          ]
-        : []),
+      ...(includeGlobal ? globalSkillRoots : []),
       ...projectPaths.flatMap((projectPath) => [
         path.join(projectPath, ".claude", "skills"),
         path.join(projectPath, ".codex", "skills"),
@@ -1079,17 +1110,20 @@ export class ProfileManager {
       for (const entry of await fs.readdir(root, { withFileTypes: true })) {
         const skillPath = path.join(root, entry.name, "SKILL.md");
         if (entry.isDirectory() && (await pathExists(skillPath))) {
-          candidates.push(this.importCandidate("skill", entry.name, skillPath, { skillPath }));
+          const candidate = this.importCandidate("skill", entry.name, skillPath, { skillPath });
+          if (globalSkillRoots.includes(root)) pushGlobal(candidate);
+          else candidates.push(candidate);
         }
       }
     }
+    // The files each tool reads on its own everywhere. Anything else global
+    // (a shared ~/AGENTS.md, a dotfiles repo) shows up as one of their imports.
+    const globalInstructionPaths = [
+      path.join(claudeConfigDir(this.ctx), "CLAUDE.md"),
+      await codexGlobalInstructionsPath(this.ctx)
+    ];
     const instructionPaths = [
-      ...(includeGlobal
-        ? [
-            path.join(this.ctx.homeDir, ".claude", "CLAUDE.md"),
-            path.join(this.ctx.homeDir, ".codex", "AGENTS.md")
-          ]
-        : []),
+      ...(includeGlobal ? globalInstructionPaths : []),
       ...projectPaths.flatMap((projectPath) => [
         path.join(projectPath, "CLAUDE.md"),
         path.join(projectPath, "AGENTS.md"),
@@ -1099,11 +1133,14 @@ export class ProfileManager {
     ];
     for (const instructionPath of unique(instructionPaths)) {
       if (await pathExists(instructionPath)) {
-        candidates.push(
-          this.importCandidate("instruction", path.basename(instructionPath), instructionPath, { instructionPath })
-        );
+        const candidate = this.importCandidate("instruction", path.basename(instructionPath), instructionPath, {
+          instructionPath
+        });
+        if (globalInstructionPaths.includes(instructionPath)) pushGlobal(candidate);
+        else candidates.push(candidate);
       }
     }
+    const store = await readProfileStore(this.ctx);
     const uniqueCandidates: ImportCandidate[] = [];
     const seenFingerprints = new Set<string>();
     for (const candidate of candidates) {
@@ -1121,7 +1158,24 @@ export class ProfileManager {
       const fingerprint = capabilityFingerprint(preview);
       if (seenFingerprints.has(fingerprint)) continue;
       seenFingerprints.add(fingerprint);
-      uniqueCandidates.push(warnings.length ? { ...candidate, warnings } : candidate);
+      const result: ImportCandidate = { ...candidate, scope: globalIds.has(candidate.id) ? "global" : "project" };
+      if (warnings.length) result.warnings = warnings;
+      const existing = findImportedCapability(store, descriptor, preview);
+      if (existing) {
+        result.catalog = {
+          id: existing.id,
+          name: existing.name,
+          status: capabilityFingerprint(existing) === fingerprint ? "same" : "changed"
+        };
+      }
+      if (preview.kind === "instruction") {
+        result.imports = await listInstructionImports(
+          preview.content,
+          path.dirname(descriptor.sourcePath),
+          this.ctx.homeDir
+        );
+      }
+      uniqueCandidates.push(result);
     }
     return uniqueCandidates;
   }
@@ -1161,15 +1215,15 @@ export class ProfileManager {
     for (const encoded of candidateIds) {
       const descriptor = this.importCandidates.get(encoded);
       if (!descriptor) throw new Error("Import candidate expired or was not produced by the latest scan.");
-      const id = `import-${hash(JSON.stringify(descriptor)).slice(0, 20)}`;
+      const id = importCapabilityId(descriptor);
       let item: Capability | undefined = store.capabilities[id];
       if (!item) {
         const now = new Date().toISOString();
         const candidate = await this.materializeImportCapability(descriptor, installed, id, now);
         if (!candidate) continue;
-        item = Object.values(store.capabilities).find(
-          (existing) => capabilityFingerprint(existing) === capabilityFingerprint(candidate)
-        );
+        // An entry linked to the same source is kept as is, even when edited
+        // since: importing again must not add a second copy. Sync updates it.
+        item = findImportedCapability(store, descriptor, candidate);
         if (!item) {
           item = candidate;
           store.capabilities[id] = item;
@@ -1265,7 +1319,7 @@ export class ProfileManager {
     name: string,
     sourcePath: string,
     meta: Record<string, unknown>
-  ): ImportCandidate {
+  ): Omit<ImportCandidate, "scope"> {
     const descriptor = { kind, name, sourcePath, meta };
     const id = `import-candidate-${hash(JSON.stringify(descriptor)).slice(0, 20)}`;
     this.importCandidates.set(id, descriptor);
@@ -1303,7 +1357,7 @@ export class ProfileManager {
 
   private async sanitizedUserSettings(): Promise<Record<string, unknown>> {
     const source = await readJsonFile<Record<string, unknown>>(
-      path.join(this.ctx.homeDir, ".claude", "settings.json"),
+      path.join(claudeConfigDir(this.ctx), "settings.json"),
       {}
     );
     const result: Record<string, unknown> = {};
@@ -1535,6 +1589,32 @@ function cleanSourcePath(value: string | null | undefined): string | undefined {
 }
 
 /** Where an import descriptor's snapshot can be refreshed from, if anywhere. */
+function importCapabilityId(descriptor: ImportDescriptor): string {
+  return `import-${hash(JSON.stringify(descriptor)).slice(0, 20)}`;
+}
+
+/** The catalog entry an import candidate already corresponds to, if any. */
+function findImportedCapability(
+  store: ProfileStore,
+  descriptor: ImportDescriptor,
+  candidate: Capability
+): Capability | undefined {
+  const byId = store.capabilities[importCapabilityId(descriptor)];
+  if (byId) return byId;
+  const fingerprint = capabilityFingerprint(candidate);
+  const byContent = Object.values(store.capabilities).find((item) => capabilityFingerprint(item) === fingerprint);
+  if (byContent) return byContent;
+  const linked = descriptorSourcePath(descriptor);
+  if (!linked) return undefined;
+  return Object.values(store.capabilities).find(
+    (item) =>
+      item.kind === descriptor.kind &&
+      (item.kind === "skill" || item.kind === "instruction") &&
+      Boolean(item.sourcePath) &&
+      path.resolve(item.sourcePath!) === linked
+  );
+}
+
 function descriptorSourcePath(descriptor: ImportDescriptor): string | undefined {
   if (descriptor.kind === "skill") return path.resolve(path.dirname(String(descriptor.meta.skillPath)));
   if (descriptor.kind === "instruction") return path.resolve(String(descriptor.meta.instructionPath));
@@ -1735,7 +1815,7 @@ async function mergeBundledMcpServers(
  * those paths may be re-pointed at the installed version during a compile.
  */
 function isManagedPluginPath(ctx: RuntimeContext, installPath: string): boolean {
-  const cacheRoot = path.join(ctx.homeDir, ".claude", "plugins", "cache");
+  const cacheRoot = path.join(claudeConfigDir(ctx), "plugins", "cache");
   const relative = path.relative(cacheRoot, path.resolve(installPath));
   return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
 }

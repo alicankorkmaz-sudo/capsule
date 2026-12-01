@@ -84,7 +84,16 @@ function printWarnings(candidates: ImportCandidate[], deps: CliDeps): void {
 
 function candidateTable(candidates: ImportCandidate[]): string {
   return table(
-    ["ID", "KIND", "NAME", "SOURCE"],
-    candidates.map((candidate) => [candidate.id, candidate.kind, candidate.name, candidate.sourcePath])
+    ["ID", "KIND", "SCOPE", "CATALOG", "NAME", "SOURCE"],
+    candidates.map((candidate) => [
+      candidate.id,
+      candidate.kind,
+      candidate.scope,
+      candidate.catalog ? (candidate.catalog.status === "same" ? "yes" : "changed") : "new",
+      candidate.name,
+      candidate.imports?.length
+        ? `${candidate.sourcePath} (imports ${candidate.imports.map((item) => item.path).join(", ")})`
+        : candidate.sourcePath
+    ])
   );
 }

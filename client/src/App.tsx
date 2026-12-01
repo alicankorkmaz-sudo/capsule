@@ -931,6 +931,7 @@ function CatalogView(props: {
           <span className="rowMeta">
             {linked && <span className="metaTag" title={item.sourcePath}><Link2 size={11} />Linked to source</span>}
             {fileCount > 0 && <span className="metaTag"><FileText size={11} />{fileCount + 1} files</span>}
+            {item.imports?.length ? <span className="metaTag" title={item.imports.map((entry) => `${entry.path}${entry.exists ? "" : " (missing)"}`).join("\n")}><FileText size={11} />Includes {item.imports.map((entry) => baseName(entry.path)).join(", ")}</span> : null}
             {usedBy.length ? <span className="metaTag">In {usedBy.join(", ")}</span> : usage.effective.has(item.id) ? <span className="metaTag">Inherited only</span> : <span className="metaTag muted">Unused</span>}
           </span>
         </div><span className="kindLabel">{meta.label}</span><div className="rowButtons">
@@ -1268,7 +1269,7 @@ function FolderImportEditor(props: {
     try {
       const items = await scanImportFolder(folderPath, includeGlobal);
       setCandidates(items);
-      setSelected(items.map((item) => item.id));
+      setSelected(items.filter(recommendedForCatalog).map((item) => item.id));
     } catch (err) {
       setCandidates(null);
       setSelected([]);
@@ -1284,16 +1285,33 @@ function FolderImportEditor(props: {
       <label className="field"><span>Folder to scan</span><input value={folderPath} onChange={(event) => setFolderPath(event.target.value)} placeholder="/Users/name/Code" /></label>
       <button className="secondaryBtn" disabled={!folderPath.trim() || scanning} onClick={() => void scan()}>{scanning ? <Loader2 className="spin" size={16} /> : <FolderSearch size={16} />}Scan</button>
     </div>
-    <label className="toggleField"><input type="checkbox" checked={includeGlobal} onChange={(event) => setIncludeGlobal(event.target.checked)} /><span><strong>Include global capabilities</strong><small>Also scan global MCPs; Claude, Codex, and Agents skills; Claude hooks; and global CLAUDE.md / AGENTS.md instructions.</small></span></label>
+    <label className="toggleField"><input type="checkbox" checked={includeGlobal} onChange={(event) => setIncludeGlobal(event.target.checked)} /><span><strong>Include global capabilities</strong><small>Also scan global MCPs; Claude, Codex, and Agents skills; Claude hooks; and the global instruction files Claude and Codex read (CLAUDE.md, AGENTS.md or AGENTS.override.md, honoring CLAUDE_CONFIG_DIR and CODEX_HOME) with their @imports.</small></span></label>
     {scanError && <div className="alert error"><CircleAlert size={17} /><span>{scanError}</span></div>}
     {scanning ? <div className="loadingBlock"><Loader2 className="spin" />Scanning project configurations…</div> : candidates ? (
       candidates.length ? <>
-        <div className="selectionSummary"><span>{candidates.length} found</span><button onClick={() => setSelected(selected.length === candidates.length ? [] : candidates.map((item) => item.id))}>{selected.length === candidates.length ? "Clear all" : "Select all"}</button></div>
-        <div className="selectionList importList">{candidates.map((item) => { const meta = KIND_META[item.kind]; const Icon = meta.icon; return <button className={selected.includes(item.id) ? "selected" : ""} key={item.id} onClick={() => setSelected((values) => values.includes(item.id) ? values.filter((id) => id !== item.id) : [...values, item.id])}><span className={`kindIcon ${meta.color}`}><Icon size={16} /></span><span><strong>{item.name}</strong><small>{item.sourcePath}</small></span><span className="checkBox">{selected.includes(item.id) && <Check size={14} />}</span></button>; })}</div>
+        <div className="selectionSummary"><span>{candidates.length} found · {candidates.filter((item) => item.catalog).length} already in catalog</span><button onClick={() => setSelected(selected.length ? [] : candidates.filter(recommendedForCatalog).map((item) => item.id))}>{selected.length ? "Clear all" : "Select new"}</button></div>
+        {([["global", "Global", "Read by Claude or Codex in every project. Files they @import are listed under each one and are edited from the catalog, not imported separately."], ["project", "Projects", "Each project already reads its own files. Import one only to reuse it in other projects."]] as const).map(([scope, title, hint]) => {
+          const group = candidates.filter((item) => item.scope === scope);
+          if (!group.length) return null;
+          return <div className="candidateGroup" key={scope}><div className="candidateGroupHeader"><strong>{title} · {group.length}</strong><small>{hint}</small></div>
+            <div className="selectionList importList">{group.map((item) => <CandidateRow key={item.id} item={item} selected={selected.includes(item.id)} onToggle={() => setSelected((values) => values.includes(item.id) ? values.filter((id) => id !== item.id) : [...values, item.id])} />)}</div></div>;
+        })}
       </> : <div className="emptyState">No supported capabilities were found in this folder.</div>
     ) : <div className="emptyState">Enter a folder path and scan to preview capabilities before importing.</div>}
     <div className="drawerFooter"><button className="secondaryBtn" onClick={props.onClose}>Cancel</button><button className="primaryBtn" disabled={!selected.length || scanning} onClick={() => props.onImport(selected)}><Import size={16} />Import {selected.length} to Catalog</button></div>
   </Drawer>;
+}
+
+/** Folder scans pre-select what is new: global items, and project items other than instruction files. */
+function recommendedForCatalog(item: ImportCandidate): boolean {
+  return !item.catalog && (item.scope === "global" || item.kind !== "instruction");
+}
+
+function CandidateRow(props: { item: ImportCandidate; selected: boolean; onToggle: () => void }) {
+  const { item } = props;
+  const meta = KIND_META[item.kind]; const Icon = meta.icon;
+  return <button className={props.selected ? "selected" : ""} onClick={props.onToggle}><span className={`kindIcon ${meta.color}`}><Icon size={16} /></span><span><strong>{item.name}{item.catalog && <span className={`metaTag${item.catalog.status === "changed" ? " warn" : ""}`} title={`Catalog entry: ${item.catalog.name}`}>{item.catalog.status === "same" ? "In catalog" : "In catalog · source changed, use Sync"}</span>}</strong><small>{item.sourcePath}</small>
+    {item.imports?.length ? <span className="importTree">{item.imports.map((entry) => <small key={entry.path}>↳ {entry.path}{entry.exists ? "" : " (missing)"}</small>)}</span> : null}</span><span className="checkBox">{props.selected && <Check size={14} />}</span></button>;
 }
 
 function PluginEditor(props: { state: Extract<Editor, { type: "plugin" }>; onChange: (state: Editor) => void; onClose: () => void; onSave: (file: string, content: string) => void; onCreate: () => void; onDelete: () => void; onValidate: () => void }) {

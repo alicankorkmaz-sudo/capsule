@@ -14,8 +14,37 @@ export function createRuntimeContext(overrides: Partial<RuntimeContext> = {}): R
     cwd: overrides.cwd ?? process.cwd(),
     appDir: overrides.appDir ?? path.join(homeDir, APP_DIR_NAME),
     projectsDir:
-      overrides.projectsDir ?? process.env.CAPSULE_PROJECTS_DIR ?? path.join(homeDir, "Code")
+      overrides.projectsDir ?? process.env.CAPSULE_PROJECTS_DIR ?? path.join(homeDir, "Code"),
+    // The environment only applies to the real home, so a context built for
+    // another home (tests, callers with their own homeDir) stays hermetic.
+    codexHome: overrides.codexHome ?? (overrides.homeDir ? undefined : envDir("CODEX_HOME")),
+    claudeConfigDir:
+      overrides.claudeConfigDir ?? (overrides.homeDir ? undefined : envDir("CLAUDE_CONFIG_DIR"))
   };
+}
+
+function envDir(name: string): string | undefined {
+  const value = process.env[name]?.trim();
+  return value ? path.resolve(value) : undefined;
+}
+
+/** Where Codex keeps config.toml, AGENTS.md and skills. */
+export function codexHomeDir(ctx: RuntimeContext): string {
+  return ctx.codexHome ?? path.join(ctx.homeDir, ".codex");
+}
+
+/** Where Claude Code keeps settings.json, CLAUDE.md, skills and plugins. */
+export function claudeConfigDir(ctx: RuntimeContext): string {
+  return ctx.claudeConfigDir ?? path.join(ctx.homeDir, ".claude");
+}
+
+/**
+ * Codex's global instruction file: `AGENTS.override.md` in its home wins
+ * over `AGENTS.md` when present.
+ */
+export async function codexGlobalInstructionsPath(ctx: RuntimeContext): Promise<string> {
+  const override = path.join(codexHomeDir(ctx), "AGENTS.override.md");
+  return (await pathExists(override)) ? override : path.join(codexHomeDir(ctx), "AGENTS.md");
 }
 
 /**
@@ -51,7 +80,7 @@ export async function listProjects(ctx: RuntimeContext): Promise<ProjectEntry[]>
 }
 
 export function codexConfigPath(ctx: RuntimeContext): string {
-  return path.join(ctx.homeDir, ".codex", "config.toml");
+  return path.join(codexHomeDir(ctx), "config.toml");
 }
 
 export function codexProjectConfigPath(projectPath: string): string {
@@ -72,7 +101,8 @@ export function claudeDesktopConfigPath(ctx: RuntimeContext): string {
 }
 
 export function claudeCodeConfigPath(ctx: RuntimeContext): string {
-  return path.join(ctx.homeDir, ".claude.json");
+  // With CLAUDE_CONFIG_DIR set, Claude Code keeps .claude.json inside it.
+  return ctx.claudeConfigDir ? path.join(ctx.claudeConfigDir, ".claude.json") : path.join(ctx.homeDir, ".claude.json");
 }
 
 export function projectMcpPath(projectPath: string): string {

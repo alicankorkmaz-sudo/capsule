@@ -444,3 +444,10 @@ code, textarea.codeArea { font-family: "SFMono-Regular", Consolas, monospace; }
 @media(max-width:1100px){.projectsLayout{grid-template-columns:240px minmax(0,1fr)}.impactGrid{grid-template-columns:1fr}.composer{grid-template-columns:1fr}.profileSummary{position:static}.workflowGuide{grid-template-columns:1fr auto 1fr auto 1fr}.workflowGuide>button{grid-column:1/-1;justify-self:end}.catalogRow{grid-template-columns:40px 1fr auto}.kindLabel{display:none}}
 /* Results stay in view while the page is scrolled down to the action bar. */
 .workspace > .alert { position: sticky; top: 12px; z-index: 20; box-shadow: 0 6px 20px rgba(20,28,40,.1); }
+.candidateGroup { display:grid;gap:8px;margin-bottom:14px; }
+.candidateGroupHeader { display:grid;gap:2px; }
+.candidateGroupHeader small { color:var(--muted); }
+.importTree { display:grid;gap:1px;margin-top:3px; }
+.importTree small { font-family:monospace;opacity:.8; }
+.metaTag.warn { color:#b45309; }
+.selectionList strong .metaTag { margin-left:8px; vertical-align:1px; }

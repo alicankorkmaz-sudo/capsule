@@ -85,6 +85,8 @@ export interface Capability {
   content?: string;
   files?: Record<string, string>;
   sourcePath?: string;
+  /** Instructions only: files pulled in through `@path` imports. */
+  imports?: Array<{ path: string; exists: boolean }>;
   event?: string;
   matcher?: string;
   handlers?: Array<Record<string, unknown>>;
@@ -143,6 +145,9 @@ export interface ImportCandidate {
   sourcePath: string;
   summary?: string;
   warnings?: string[];
+  scope: "global" | "project";
+  catalog?: { id: string; name: string; status: "same" | "changed" };
+  imports?: Array<{ path: string; exists: boolean }>;
 }
 
 export type LaunchTarget = "claude" | "codex";
