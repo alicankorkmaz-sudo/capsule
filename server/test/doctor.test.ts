@@ -573,4 +573,18 @@ describe("caps doctor", () => {
     expect(issues).toHaveLength(1);
     expect(issues[0].message).toContain("RTK.md");
   });
+
+  it("notes when Claude and Codex global instructions differ, and not when they share a file", async () => {
+    const env = await makeTempEnv();
+    const shared = path.join(env.home, "AGENTS.md");
+    await fs.mkdir(path.join(env.home, ".claude"), { recursive: true });
+    await fs.writeFile(shared, "Shared rules.\n");
+    await fs.writeFile(path.join(env.home, ".claude", "CLAUDE.md"), "@~/AGENTS.md\n");
+    await fs.writeFile(path.join(env.home, ".codex", "AGENTS.md"), "Other rules.\n");
+    expect(byCode(await runDoctor(env.ctx, { env: {} }), "global-instructions-diverge")).toHaveLength(1);
+
+    await fs.rm(path.join(env.home, ".codex", "AGENTS.md"));
+    await fs.symlink(shared, path.join(env.home, ".codex", "AGENTS.md"));
+    expect(byCode(await runDoctor(env.ctx, { env: {} }), "global-instructions-diverge")).toHaveLength(0);
+  });
 });

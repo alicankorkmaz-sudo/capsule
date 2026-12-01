@@ -246,8 +246,36 @@ stand alone on its line; re-apply to pick up changes in an imported file).
 Both agents then see the profile's instructions and not the project's own
 `CLAUDE.md` / `AGENTS.md`: a Capsule launch starts Claude Code with local
 settings only, and Codex reads `AGENTS.override.md` instead of `AGENTS.md`.
-Codex still loads its global `~/.codex/AGENTS.md`. Neither file is meant to be
-committed, so add both to `.gitignore`.
+Neither file is meant to be committed, so add both to `.gitignore`.
+
+#### Global rules and profiles
+
+The two tools treat global instructions differently, and a profile cannot
+change that:
+
+- **Claude Code** skips `~/.claude/CLAUDE.md` in a Capsule launch. Its global
+  rules arrive only through an instruction in the profile.
+- **Codex** always loads its global `AGENTS.override.md` or `AGENTS.md` (under
+  `$CODEX_HOME`, default `~/.codex`), in every profile, Vanilla included.
+  `caps profiles preview` and the web preview name that file.
+
+To give both tools the same rules, keep them in one file and point both at it:
+
+```sh
+echo '@~/AGENTS.md' > ~/.claude/CLAUDE.md   # Claude follows the import
+ln -sf ~/AGENTS.md ~/.codex/AGENTS.md       # Codex reads the file itself
+caps catalog create "Global instructions" -k instruction --content-file ~/.claude/CLAUDE.md
+```
+
+Add that instruction to your base profile. Claude reads `~/AGENTS.md` live
+through the import. Capsule leaves the import out of `AGENTS.override.md`,
+since Codex already loads the file, so the text never appears twice and
+editing it needs no re-apply. `caps doctor` notes when the two global files
+drift apart.
+
+Keep only what belongs in every session in the global file: Codex will apply
+it even under Vanilla. Anything that should depend on the profile belongs in a
+catalog capability.
 
 If a managed file was edited outside Capsule, apply refuses until you pass `--force`,
 so hand edits are never silently clobbered.

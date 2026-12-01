@@ -13,7 +13,12 @@ import type {
 import { effectiveCapabilityIds } from "./profileInheritance";
 import { customPluginsRoot, readProfileStore } from "./profileStorage";
 import { backupsDir, pathExists, pruneBackups, readTextIfExists } from "./storage";
-import { codexAlreadyLoaded, codexCopyIsStale, listInstructionImports } from "./codexInstructions";
+import {
+  codexAlreadyLoaded,
+  codexCopyIsStale,
+  expandInstructionImports,
+  listInstructionImports
+} from "./codexInstructions";
 import { claudeConfigDir, codexGlobalInstructionsPath } from "./paths";
 
 /**
@@ -60,6 +65,7 @@ export async function runDoctor(ctx: RuntimeContext, options: DoctorOptions = {}
   issues.push(...(await checkMcpCommands(audit)));
   issues.push(...(await checkAssignments(audit)));
   issues.push(...(await checkCodexGlobalImports(ctx)));
+  issues.push(...(await checkGlobalInstructionsMatch(ctx)));
   issues.push(...(await checkHooks(audit)));
   issues.push(...(await checkSkillFiles(audit)));
   issues.push(...(await checkSkillCrossReferences(audit)));
@@ -371,6 +377,31 @@ async function checkAssignments(audit: Audit): Promise<DoctorIssue[]> {
     }
   }
   return issues;
+}
+
+/**
+ * Claude follows @imports in its global CLAUDE.md, Codex reads its global
+ * AGENTS.md literally. When both exist and say different things, the two
+ * tools work from different rules outside any profile.
+ */
+async function checkGlobalInstructionsMatch(ctx: RuntimeContext): Promise<DoctorIssue[]> {
+  const claudePath = path.join(claudeConfigDir(ctx), "CLAUDE.md");
+  const codexPath = await codexGlobalInstructionsPath(ctx);
+  const claude = await readTextIfExists(claudePath);
+  const codex = await readTextIfExists(codexPath);
+  if (claude === undefined || codex === undefined) return [];
+  const claudeText = (await expandInstructionImports(claude, path.dirname(claudePath), ctx.homeDir)).text;
+  if (claudeText.trim() === codex.trim()) return [];
+  return [
+    {
+      severity: "info",
+      code: "global-instructions-diverge",
+      message: `Claude's ${claudePath} and Codex's ${codexPath} give different global instructions.`,
+      hint:
+        "To share one file, keep the rules in e.g. ~/AGENTS.md, put @~/AGENTS.md in the Claude file, " +
+        `and symlink ${codexPath} to ~/AGENTS.md. Ignore this if the difference is intended.`
+    }
+  ];
 }
 
 /**

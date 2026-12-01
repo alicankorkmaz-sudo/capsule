@@ -132,6 +132,7 @@ export interface ApplyPreview {
   settingsPath: string;
   instructionsPath: string;
   codexInstructionsPath: string;
+  codexGlobalInstructionsPath?: string;
   needsOwnershipConfirmation: boolean;
   drifted: boolean;
   warnings: string[];

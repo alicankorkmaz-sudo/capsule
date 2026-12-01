@@ -147,6 +147,11 @@ export interface ApplyPreview {
   instructionsPath: string;
   /** `AGENTS.override.md`: the same instructions, written for Codex. */
   codexInstructionsPath: string;
+  /**
+   * The global instruction file Codex loads in every session on its own,
+   * whatever the profile (Vanilla included). Absent when there is none.
+   */
+  codexGlobalInstructionsPath?: string;
   needsOwnershipConfirmation: boolean;
   drifted: boolean;
   warnings: string[];
@@ -637,6 +642,7 @@ export class ProfileManager {
       settingsPath,
       instructionsPath,
       codexInstructionsPath,
+      codexGlobalInstructionsPath: await existingCodexGlobal(this.ctx),
       needsOwnershipConfirmation:
         !assignment &&
         ((await pathExists(settingsPath)) ||
@@ -1845,6 +1851,11 @@ function expandPluginRoot(value: unknown, pluginRoot: string): unknown {
 
 function projectSettingsPath(projectPath: string): string {
   return path.join(projectPath, ".claude", "settings.local.json");
+}
+
+async function existingCodexGlobal(ctx: RuntimeContext): Promise<string | undefined> {
+  const globalPath = await codexGlobalInstructionsPath(ctx);
+  return (await pathExists(globalPath)) ? globalPath : undefined;
 }
 
 function projectInstructionsPath(projectPath: string): string {

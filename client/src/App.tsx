@@ -797,6 +797,7 @@ function ProjectDetail(props: {
         <button className="linkBtn" aria-expanded={showFiles} onClick={() => setShowFiles((value) => !value)}><ChevronRight size={14} className={showFiles ? "rotated" : ""} />{showFiles ? "Hide generated files" : "Show generated files"}</button>
         {showFiles && <>
           <div className="segmented small">{([["instructions", "CLAUDE.local.md"], ["codexInstructions", "AGENTS.override.md"], ["settings", "settings.local.json"], ["mcp", "MCP (launch only)"]] as const).map(([key, label]) => <button key={key} className={fileTab === key ? "active" : ""} onClick={() => setFileTab(key)}>{label}</button>)}</div>
+          {fileTab === "codexInstructions" && preview.codexGlobalInstructionsPath && <div className="inlineNote"><FileText size={14} /><span>Codex also loads <code>{preview.codexGlobalInstructionsPath}</code> on its own in every session, whatever the profile (Vanilla included). Imports of that file are left out here so its text does not appear twice.</span></div>}
           <pre className="codePreview">{preview.outputs[fileTab]}</pre>
         </>}
       </div>}

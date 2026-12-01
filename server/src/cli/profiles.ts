@@ -142,6 +142,9 @@ export function registerProfileCommands(program: Command, getDeps: () => CliDeps
           `Settings: ${preview.settingsPath}`,
           `Instructions: ${preview.instructionsPath}`,
           `Codex instructions: ${preview.codexInstructionsPath}`,
+          ...(preview.codexGlobalInstructionsPath
+            ? [`Codex also loads globally: ${preview.codexGlobalInstructionsPath} (every profile, Vanilla included)`]
+            : []),
           `Needs ownership confirmation: ${preview.needsOwnershipConfirmation ? "yes" : "no"}`,
           `Drifted: ${preview.drifted ? "yes" : "no"}`
         ];
