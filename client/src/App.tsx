@@ -935,7 +935,7 @@ function CatalogView(props: {
             {usedBy.length ? <span className="metaTag">In {usedBy.join(", ")}</span> : usage.effective.has(item.id) ? <span className="metaTag">Inherited only</span> : <span className="metaTag muted">Unused</span>}
           </span>
         </div><span className="kindLabel">{meta.label}</span><div className="rowButtons">
-          {item.kind === "instruction" && <button className="iconBtn" aria-label={`Edit source files of ${item.name}`} title="Edit source files (linked file and @imports)" onClick={() => props.onEditSources(item)}><FileText size={15} /></button>}
+          {item.kind === "instruction" && (item.sourcePath || item.imports?.length) ? <button className="iconBtn" aria-label={`Edit source files of ${item.name}`} title="Edit source files (linked file and @imports)" onClick={() => props.onEditSources(item)}><FileText size={15} /></button> : null}
           {linked && <button className="iconBtn" aria-label={`Sync ${item.name} from source`} title="Sync from source" onClick={() => props.onSync(item)}><RefreshCw size={15} /></button>}
           {item.kind === "installed-plugin" && <button className="secondaryBtn small" onClick={() => props.onFork(item)}><Copy size={14} />Custom copy</button>}
           {item.kind !== "installed-plugin" && <button className="iconBtn" aria-label={`Edit ${item.name}`} title="Edit" onClick={() => props.onEdit(item)}><ChevronRight size={16} /></button>}
