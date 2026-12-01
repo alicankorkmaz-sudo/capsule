@@ -698,4 +698,16 @@ describe("Codex instructions", () => {
     const codex = candidates.filter((item) => item.scope === "global" && item.kind === "instruction");
     expect(codex.map((item) => item.sourcePath)).toEqual([path.join(codexHome, "AGENTS.override.md")]);
   });
+
+  it("forgets a deleted project on deactivate without recreating its folder", async () => {
+    const env = await makeTempEnv();
+    const manager = new ProfileManager(env.ctx);
+    await manager.applyProfile("personal", env.project);
+    await fs.rm(env.project, { recursive: true, force: true });
+
+    await manager.deactivate(env.project);
+
+    await expect(fs.access(env.project)).rejects.toThrow();
+    expect((await manager.getOverview()).assignments).toHaveLength(0);
+  });
 });

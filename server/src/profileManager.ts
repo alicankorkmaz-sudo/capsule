@@ -731,6 +731,13 @@ export class ProfileManager {
     const key = assignmentKey(resolvedProject);
     const assignment = store.assignments[key];
     if (!assignment) return;
+    // A deleted project has nothing to restore; writing its originals back
+    // would only recreate the folder.
+    if (!(await pathExists(resolvedProject))) {
+      delete store.assignments[key];
+      await writeProfileStore(this.ctx, store, `forget deleted project ${resolvedProject}`);
+      return;
+    }
     if (await this.hasActiveSession(resolvedProject)) {
       throw new Error("Close active Claude sessions for this project before deactivating its profile.");
     }

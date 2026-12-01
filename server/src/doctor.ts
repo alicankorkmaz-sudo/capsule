@@ -12,7 +12,7 @@ import type {
 } from "./types";
 import { effectiveCapabilityIds } from "./profileInheritance";
 import { customPluginsRoot, readProfileStore } from "./profileStorage";
-import { backupsDir, pathExists, readTextIfExists } from "./storage";
+import { backupsDir, pathExists, pruneBackups, readTextIfExists } from "./storage";
 import { codexCopyIsStale, listInstructionImports } from "./codexInstructions";
 import { claudeConfigDir, codexGlobalInstructionsPath } from "./paths";
 
@@ -765,28 +765,19 @@ function checkUnused(audit: Audit): DoctorIssue[] {
   ];
 }
 
+/** Only worth a line when the default prune would actually remove something. */
 async function checkBackups(ctx: RuntimeContext): Promise<DoctorIssue[]> {
-  const dir = backupsDir(ctx);
-  let names: string[];
-  try {
-    names = (await fs.readdir(dir)).filter((name) => name.endsWith(".json"));
-  } catch {
-    return [];
-  }
-  let bytes = 0;
-  for (const name of names) {
-    try {
-      bytes += (await fs.stat(path.join(dir, name))).size;
-    } catch {
-      // vanished mid-scan
-    }
-  }
+  if (!(await pathExists(backupsDir(ctx)))) return [];
+  const preview = await pruneBackups(ctx, { dryRun: true }).catch(() => undefined);
+  if (!preview?.deletedCount) return [];
   return [
     {
       severity: "info",
       code: "backups",
-      message: `${names.length} backup${names.length === 1 ? "" : "s"} using ${formatBytes(bytes)} in ${dir}.`,
-      hint: "Trim with caps backups prune (keeps the newest 20 per file; --dry-run to preview)"
+      message:
+        `${preview.deletedCount} of ${preview.scanned} backups in ${backupsDir(ctx)} are past the newest ` +
+        `${preview.keep} per file and could free ${formatBytes(preview.bytesFreed)}.`,
+      hint: `Trim with caps backups prune (keeps the newest ${preview.keep} per file; --dry-run to preview)`
     }
   ];
 }

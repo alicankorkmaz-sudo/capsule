@@ -482,9 +482,16 @@ describe("doctor: housekeeping", () => {
       ],
       profiles: [{ id: "work", capabilityIds: ["i-used"] }]
     });
+    const tracked = path.join(env.home, "tracked.txt");
+    await fs.writeFile(tracked, "x");
+    // Written directly, as older versions did without auto-pruning.
     await fs.mkdir(backupsDir(env.ctx), { recursive: true });
-    await fs.writeFile(path.join(backupsDir(env.ctx), "a.json"), "x".repeat(1000));
-    await fs.writeFile(path.join(backupsDir(env.ctx), "b.json"), "x".repeat(1048));
+    for (let index = 0; index < 22; index += 1) {
+      const createdAt = new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString();
+      const id = `${createdAt.replace(/[:.]/g, "-")}-tracked.txt`;
+      const entry = { id, createdAt, sourcePath: tracked, reason: `edit ${index}`, existed: true, contentBase64: "eA==" };
+      await fs.writeFile(path.join(backupsDir(env.ctx), `${id}.json`), JSON.stringify(entry));
+    }
 
     const issues = await runDoctor(env.ctx, { env: {} });
 
@@ -495,7 +502,7 @@ describe("doctor: housekeeping", () => {
     expect(unused[0].message).toContain("idle (instruction)");
     expect(unused[0].message).toContain("vanilla-only (instruction)");
     expect(byCode(issues, "backups")).toMatchObject([{ severity: "info" }]);
-    expect(byCode(issues, "backups")[0].message).toContain("2 backups using 2.0 KB");
+    expect(byCode(issues, "backups")[0].message).toMatch(/^2 of 22 backups/);
   });
 
   it("is read-only: a fresh home stays untouched", async () => {
