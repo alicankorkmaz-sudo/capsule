@@ -523,6 +523,7 @@ export function App() {
       {editor?.type === "folder-import" && (
         <FolderImportEditor
           initialFolderPath={editor.folderPath}
+          catalogEmpty={overview.capabilities.length === 0}
           onClose={() => setEditor(null)}
           onImport={(ids) => void run(async () => {
             await commitCatalogImport(ids);
@@ -1254,6 +1255,7 @@ function ImportEditor(props: { candidates?: ImportCandidate[]; projectPath: stri
 
 function FolderImportEditor(props: {
   initialFolderPath: string;
+  catalogEmpty: boolean;
   onClose: () => void;
   onImport: (ids: string[]) => void;
 }) {
@@ -1270,7 +1272,8 @@ function FolderImportEditor(props: {
     try {
       const items = await scanImportFolder(folderPath, includeGlobal);
       setCandidates(items);
-      setSelected(items.filter(recommendedForCatalog).map((item) => item.id));
+      // Preselect only on a first fill; later scans usually look for one thing.
+      setSelected(props.catalogEmpty ? items.filter(recommendedForCatalog).map((item) => item.id) : []);
     } catch (err) {
       setCandidates(null);
       setSelected([]);
@@ -1291,6 +1294,7 @@ function FolderImportEditor(props: {
     {scanning ? <div className="loadingBlock"><Loader2 className="spin" />Scanning project configurations…</div> : candidates ? (
       candidates.length ? <>
         <div className="selectionSummary"><span>{candidates.length} found · {candidates.filter((item) => item.catalog).length} already in catalog</span><button onClick={() => setSelected(selected.length ? [] : candidates.filter(recommendedForCatalog).map((item) => item.id))}>{selected.length ? "Clear all" : "Select new"}</button></div>
+        {!props.catalogEmpty && candidates.some(recommendedForCatalog) && !selected.length && <p className="drawerIntro">Nothing preselected because your catalog already has entries. Use Select new to pick everything new.</p>}
         {([["global", "Global", "Read by Claude or Codex in every project. Files they @import are listed under each one and are edited from the catalog, not imported separately."], ["project", "Projects", "Each project already reads its own files. Import one only to reuse it in other projects."]] as const).map(([scope, title, hint]) => {
           const group = candidates.filter((item) => item.scope === scope);
           if (!group.length) return null;
