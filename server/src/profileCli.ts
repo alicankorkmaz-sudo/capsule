@@ -75,10 +75,23 @@ export function parseProfileCliArgs(argv: string[], cwd = process.cwd()): Profil
   return options;
 }
 
-export async function runProfileCli(argv: string[]): Promise<number> {
+export interface ProfileCliMode {
+  /** Binary name shown in help output. */
+  name?: string;
+  /** Resume the project's most recent session instead of starting a new one. */
+  resumeLast?: boolean;
+}
+
+/** Arguments that make each agent CLI continue its most recent session in the
+ *  current directory, without showing a picker. */
+export function resumeLastArgs(target: LaunchTarget): string[] {
+  return target === "codex" ? ["resume", "--last"] : ["--continue"];
+}
+
+export async function runProfileCli(argv: string[], mode: ProfileCliMode = {}): Promise<number> {
   const options = parseProfileCliArgs(argv);
   if (options.help) {
-    stdout.write(helpText());
+    stdout.write(helpText(mode));
     return 0;
   }
 
@@ -102,7 +115,7 @@ export async function runProfileCli(argv: string[]): Promise<number> {
     force: options.force,
     target: options.target,
     yolo: options.yolo,
-    claudeArgs: options.claudeArgs
+    claudeArgs: mode.resumeLast ? [...resumeLastArgs(options.target), ...options.claudeArgs] : options.claudeArgs
   });
 }
 
@@ -119,10 +132,15 @@ function requiredArgument(value: string | undefined, flag: string): string {
   return value;
 }
 
-function helpText(): string {
-  return `Usage: cx [options] [-- agent CLI arguments]
+function helpText(mode: ProfileCliMode = {}): string {
+  const name = mode.name ?? "cx";
+  const summary = mode.resumeLast
+    ? `Starts Claude Code (or Codex, with --target codex) in the current directory
+and resumes the most recent session there. Same options as cx.`
+    : "Starts Claude Code (or Codex, with --target codex) in the current directory.";
+  return `Usage: ${name} [options] [-- agent CLI arguments]
 
-Starts Claude Code (or Codex, with --target codex) in the current directory.
+${summary}
 
 Without -p, the project's assigned profile is used; a project with no
 assigned profile launches with its own existing setup, untouched.
@@ -143,12 +161,12 @@ Options:
   -h, --help            Show this help
 
 Examples:
-  cx
-  cx -p personal
-  cx --profile "Work"
-  cx --yolo
-  cx -t codex --yolo
-  cx -p personal -C /path/to/project -- --resume
+  ${name}
+  ${name} -p personal
+  ${name} --profile "Work"
+  ${name} --yolo
+  ${name} -t codex --yolo
+  ${mode.resumeLast ? `${name} -p personal -C /path/to/project` : `${name} -p personal -C /path/to/project -- --resume`}
 `;
 }
 

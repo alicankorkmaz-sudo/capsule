@@ -32,7 +32,8 @@
   },
   "bin": {
     "caps": "dist/server/cli/index.js",
-    "cx": "dist/server/profileCli.js"
+    "cx": "dist/server/profileCli.js",
+    "cxr": "dist/server/resumeCli.js"
   },
   "scripts": {
     "dev": "concurrently -k -n api,web -c cyan,magenta \"tsx watch server/src/index.ts\" \"vite --host 127.0.0.1\"",

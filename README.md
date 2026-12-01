@@ -47,17 +47,18 @@ git clone https://github.com/alicankorkmaz-sudo/capsule.git
 cd capsule
 npm install
 npm run build
-npm link          # installs the `caps` and `cx` binaries
+npm link          # installs the `caps`, `cx` and `cxr` binaries
 ```
 
 Requires Node 20 or newer.
 
 ## Usage
 
-Two binaries:
+Three binaries:
 
 - **`caps`** — the manager CLI.
 - **`cx`** — launcher; starts Claude Code (or Codex, via `--target codex`) in the current directory, applying a profile if one is given or assigned.
+- **`cxr`** — `cx` that resumes the most recent session in the directory (`claude --continue`, or `codex resume --last`); takes the same options.
 
 Without `-p`, `cx` means *no profile override*: a project that already has an
 assigned profile gets it, and a project with none launches with its own
@@ -72,6 +73,8 @@ cx -p personal -- --resume  # pass arguments through to Claude Code
 cx -t codex                 # start Codex instead of Claude Code
 cx --yolo                   # skip every permission/approval prompt
 cx -t codex --yolo          # same, for Codex
+cxr                         # like cx, but resume the most recent session here
+cxr -t codex                # same, for Codex
 
 caps profiles list          # all profiles and their capabilities
 caps profiles apply personal

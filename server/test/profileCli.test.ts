@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatProfileList, parseProfileCliArgs, resolveProfile } from "../src/profileCli";
+import { formatProfileList, parseProfileCliArgs, resolveProfile, resumeLastArgs } from "../src/profileCli";
 import type { Capability, Profile } from "../src/types";
 
 const profiles: Profile[] = [
@@ -40,6 +40,11 @@ describe("profile CLI", () => {
     expect(long.profile).toBe("Vanilla");
     expect(long.projectPath).toBe("/tmp/other");
     expect(long.claudeArgs).toEqual(["--continue", "session-id"]);
+  });
+
+  it("resumes the most recent session per target", () => {
+    expect(resumeLastArgs("claude")).toEqual(["--continue"]);
+    expect(resumeLastArgs("codex")).toEqual(["resume", "--last"]);
   });
 
   it("defaults to the Claude target with yolo off", () => {
