@@ -1,6 +1,28 @@
+import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { codexGlobalInstructionsPath } from "./paths";
 import { readTextIfExists } from "./storage";
+import type { RuntimeContext } from "./types";
+
+export interface ExpandOptions {
+  /**
+   * Real paths of files Codex already loads on its own. Imports of them are
+   * dropped instead of inlined, so the text does not reach Codex twice.
+   */
+  alreadyLoaded?: string[];
+}
+
+/**
+ * Codex always reads its global AGENTS.md (or AGENTS.override.md). When a
+ * profile imports that same file, e.g. one ~/AGENTS.md shared by Claude and
+ * Codex through a symlink, the project copy must not repeat it.
+ */
+export async function codexAlreadyLoaded(ctx: RuntimeContext): Promise<string[]> {
+  const globalPath = await codexGlobalInstructionsPath(ctx);
+  const real = await fs.realpath(globalPath).catch(() => undefined);
+  return real ? [real] : [];
+}
 
 /** Codex's default `project_doc_max_bytes`; anything past it is cut off. */
 export const CODEX_DOC_MAX_BYTES = 32 * 1024;
@@ -21,10 +43,12 @@ const MAX_IMPORT_DEPTH = 5;
 export async function expandInstructionImports(
   text: string,
   baseDir: string,
-  homeDir: string = os.homedir()
+  homeDir: string = os.homedir(),
+  options: ExpandOptions = {}
 ): Promise<{ text: string; warnings: string[] }> {
   const warnings: string[] = [];
-  const expanded = await expand(text, baseDir, homeDir, [], warnings);
+  const skip = new Set(options.alreadyLoaded ?? []);
+  const expanded = await expand(text, baseDir, homeDir, [], warnings, skip);
   return { text: expanded, warnings };
 }
 
@@ -33,7 +57,8 @@ async function expand(
   baseDir: string,
   homeDir: string,
   chain: string[],
-  warnings: string[]
+  warnings: string[],
+  skip: Set<string>
 ): Promise<string> {
   const out: string[] = [];
   let fence: string | undefined;
@@ -51,6 +76,7 @@ async function expand(
       continue;
     }
     const target = resolveImport(importMatch[1], baseDir, homeDir);
+    if (skip.size && skip.has(await fs.realpath(target).catch(() => target))) continue;
     if (chain.includes(target)) {
       warnings.push(`Instruction import ${importMatch[1]} is circular; left as written for Codex.`);
       out.push(line);
@@ -68,7 +94,7 @@ async function expand(
       continue;
     }
     out.push(
-      (await expand(content, path.dirname(target), homeDir, [...chain, target], warnings)).replace(/\n+$/, "")
+      (await expand(content, path.dirname(target), homeDir, [...chain, target], warnings, skip)).replace(/\n+$/, "")
     );
   }
   return out.join("\n");
@@ -129,8 +155,9 @@ export async function codexCopyIsStale(
   claudeText: string,
   codexText: string,
   baseDir: string,
-  homeDir: string = os.homedir()
+  homeDir: string = os.homedir(),
+  options: ExpandOptions = {}
 ): Promise<boolean> {
-  const expanded = await expandInstructionImports(claudeText, baseDir, homeDir);
+  const expanded = await expandInstructionImports(claudeText, baseDir, homeDir, options);
   return expanded.text !== codexText;
 }

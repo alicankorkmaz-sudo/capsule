@@ -589,7 +589,7 @@ export function App() {
             const files = await getInstructionSourceFiles(editor.item.id);
             setEditor({ ...editor, files, drafts: { ...Object.fromEntries(files.map((entry) => [entry.path, entry.content])), ...editor.drafts, [file]: content } });
             return {
-              text: `Saved ${baseName(file)}.${result.synced ? " Catalog snapshot updated." : ""} Projects whose instructions use it now show Needs reapply.`,
+              text: `Saved ${baseName(file)}.${result.synced ? " Catalog snapshot updated." : ""} Projects whose Codex copy now differs show Needs reapply.`,
               tone: "success",
               action: { label: "Open profiles", onClick: () => { setEditor(null); setView("profiles"); } }
             } satisfies Notice;
@@ -1328,7 +1328,7 @@ function SourceFilesEditor(props: { state: Extract<Editor, { type: "source-files
   const draft = state.drafts[state.selected] ?? "";
   const dirty = (file: InstructionSourceFile) => (state.drafts[file.path] ?? "") !== file.content;
   return <Drawer title={`Source files · ${state.item.name}`} onClose={props.onClose} wide>
-    <p className="drawerIntro">Edit the real files behind this instruction. Claude reads <code>@imports</code> live; Codex gets an inlined copy, so projects using this instruction show <strong>Needs reapply</strong> after you save. A backup is taken before every write.</p>
+    <p className="drawerIntro">Edit the real files behind this instruction. Claude reads <code>@imports</code> live, and so does Codex for the file its global <code>AGENTS.md</code> points to. Any other imported file reaches Codex as an inlined copy, so projects using it show <strong>Needs reapply</strong> after you save. A backup is taken before every write.</p>
     <div className="pluginWorkspace"><div className="fileTree">{state.files.map((file) => <button className={state.selected === file.path ? "active" : ""} key={file.path} title={file.path} onClick={() => props.onChange({ ...state, selected: file.path })}><FileText size={13} />{baseName(file.path)}{dirty(file) ? " •" : ""}<small>{file.role === "source" ? "linked source" : file.exists ? "import" : "import · missing"}</small></button>)}</div>
       <div className="fileEditor">{current ? <><div className="fileTitle">{current.path}</div><textarea className="codeArea pluginCode" value={draft} onChange={(e) => props.onChange({ ...state, drafts: { ...state.drafts, [state.selected]: e.target.value } })} /></> : <div className="emptyState">Select a file to edit.</div>}</div></div>
     <div className="drawerFooter"><button className="secondaryBtn" onClick={props.onClose}>Close</button><button className="primaryBtn" disabled={props.busy || !current || !dirty(current)} onClick={() => props.onSave(state.selected, draft)}><Save size={16} />Save file</button></div>

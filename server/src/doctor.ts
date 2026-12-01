@@ -13,7 +13,7 @@ import type {
 import { effectiveCapabilityIds } from "./profileInheritance";
 import { customPluginsRoot, readProfileStore } from "./profileStorage";
 import { backupsDir, pathExists, pruneBackups, readTextIfExists } from "./storage";
-import { codexCopyIsStale, listInstructionImports } from "./codexInstructions";
+import { codexAlreadyLoaded, codexCopyIsStale, listInstructionImports } from "./codexInstructions";
 import { claudeConfigDir, codexGlobalInstructionsPath } from "./paths";
 
 /**
@@ -345,7 +345,9 @@ async function checkAssignments(audit: Audit): Promise<DoctorIssue[]> {
       const stale =
         claude !== undefined &&
         codex !== undefined &&
-        (await codexCopyIsStale(claude, codex, assignment.projectPath, audit.ctx.homeDir).catch(() => false));
+        (await codexCopyIsStale(claude, codex, assignment.projectPath, audit.ctx.homeDir, {
+          alreadyLoaded: await codexAlreadyLoaded(audit.ctx)
+        }).catch(() => false));
       if (stale) {
         issues.push({
           severity: "info",

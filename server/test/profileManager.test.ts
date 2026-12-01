@@ -710,4 +710,30 @@ describe("Codex instructions", () => {
     await expect(fs.access(env.project)).rejects.toThrow();
     expect((await manager.getOverview()).assignments).toHaveLength(0);
   });
+
+  it("does not repeat in AGENTS.override.md a file Codex already loads globally", async () => {
+    const env = await makeTempEnv();
+    const manager = new ProfileManager(env.ctx);
+    const shared = path.join(env.home, "AGENTS.md");
+    await fs.writeFile(shared, "Shared rules.\n");
+    await fs.writeFile(path.join(env.home, "extra.md"), "Extra rules.\n");
+    await fs.symlink(shared, path.join(env.home, ".codex", "AGENTS.md"));
+    const instruction = await manager.createCapability({
+      kind: "instruction",
+      name: "Global",
+      content: "@~/AGENTS.md\n@~/extra.md"
+    });
+    const profile = await manager.createProfile({ name: "Shared", capabilityIds: [instruction.id] });
+
+    await manager.applyProfile(profile.id, env.project);
+
+    const codex = await fs.readFile(path.join(env.project, "AGENTS.override.md"), "utf8");
+    expect(codex).not.toContain("Shared rules.");
+    expect(codex).not.toContain("@~/AGENTS.md");
+    expect(codex).toContain("Extra rules.");
+    expect((await manager.getOverview()).assignments[0].state).toBe("applied");
+
+    await fs.writeFile(shared, "Shared rules, edited.\n");
+    expect((await manager.getOverview()).assignments[0].state).toBe("applied");
+  });
 });

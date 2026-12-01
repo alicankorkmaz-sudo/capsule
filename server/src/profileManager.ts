@@ -38,6 +38,7 @@ import {
 } from "./profileStorage";
 import {
   CODEX_DOC_MAX_BYTES,
+  codexAlreadyLoaded,
   codexCopyIsStale,
   expandInstructionImports,
   listInstructionImports
@@ -620,7 +621,9 @@ export class ProfileManager {
       : false;
     // Codex reads instruction files literally, so `@path` imports that Claude
     // would follow are inlined into the copy Codex gets.
-    const codex = await expandInstructionImports(compiled.instructions, resolvedProject, this.ctx.homeDir);
+    const codex = await expandInstructionImports(compiled.instructions, resolvedProject, this.ctx.homeDir, {
+      alreadyLoaded: await codexAlreadyLoaded(this.ctx)
+    });
     const warnings = [...compiled.warnings, ...codex.warnings];
     if (Buffer.byteLength(codex.text, "utf8") > CODEX_DOC_MAX_BYTES) {
       warnings.push(
@@ -1399,7 +1402,9 @@ export class ProfileManager {
     const claude = await readTextIfExists(projectInstructionsPath(projectPath));
     const codex = await readTextIfExists(projectCodexInstructionsPath(projectPath));
     if (claude === undefined || codex === undefined) return false;
-    return codexCopyIsStale(claude, codex, projectPath, this.ctx.homeDir).catch(() => false);
+    return codexCopyIsStale(claude, codex, projectPath, this.ctx.homeDir, {
+      alreadyLoaded: await codexAlreadyLoaded(this.ctx)
+    }).catch(() => false);
   }
 
   /**
