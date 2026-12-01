@@ -598,4 +598,56 @@ describe("Codex instructions", () => {
     await manager.deactivate(env.project);
     await expect(fs.access(path.join(env.project, "AGENTS.override.md"))).rejects.toThrow();
   });
+
+  it("marks an assignment pending when a file the instructions import changes", async () => {
+    const env = await makeTempEnv();
+    const manager = new ProfileManager(env.ctx);
+    const rules = path.join(env.home, "AGENTS.md");
+    await fs.writeFile(rules, "Use Conventional Commits.\n");
+    const instruction = await manager.createCapability({ kind: "instruction", name: "Global", content: "@~/AGENTS.md" });
+    const profile = await manager.createProfile({ name: "Codexy", capabilityIds: [instruction.id] });
+    await manager.applyProfile(profile.id, env.project);
+    expect((await manager.getOverview()).assignments[0].state).toBe("applied");
+
+    await fs.writeFile(rules, "Reply briefly.\n");
+    expect((await manager.getOverview()).assignments[0].state).toBe("pending");
+
+    await manager.applyProfile(profile.id, env.project);
+    expect((await manager.getOverview()).assignments[0].state).toBe("applied");
+    expect(await fs.readFile(path.join(env.project, "AGENTS.override.md"), "utf8")).toContain("Reply briefly.");
+  });
+
+  it("edits an instruction's linked source and its imports, and nothing else", async () => {
+    const env = await makeTempEnv();
+    const manager = new ProfileManager(env.ctx);
+    const source = path.join(env.home, ".claude", "CLAUDE.md");
+    const rules = path.join(env.home, "AGENTS.md");
+    await fs.mkdir(path.dirname(source), { recursive: true });
+    await fs.writeFile(source, "@~/AGENTS.md\n");
+    await fs.writeFile(rules, "Old rule.\n");
+    const instruction = await manager.createCapability({
+      kind: "instruction",
+      name: "Global",
+      content: "@~/AGENTS.md\n",
+      sourcePath: source
+    });
+
+    const files = await manager.listInstructionSourceFiles(instruction.id);
+    expect(files.map((file) => [file.path, file.role])).toEqual([
+      [source, "source"],
+      [rules, "import"]
+    ]);
+
+    expect(await manager.writeInstructionSourceFile(instruction.id, rules, "New rule.\n")).toEqual({ synced: false });
+    expect(await fs.readFile(rules, "utf8")).toBe("New rule.\n");
+
+    expect(await manager.writeInstructionSourceFile(instruction.id, source, "@~/AGENTS.md\nExtra.\n")).toEqual({
+      synced: true
+    });
+    expect((await manager.getCapability(instruction.id, true)).content).toBe("@~/AGENTS.md\nExtra.\n");
+
+    await expect(
+      manager.writeInstructionSourceFile(instruction.id, path.join(env.home, ".zshrc"), "x")
+    ).rejects.toThrow("not a source or import");
+  });
 });

@@ -12,7 +12,8 @@ import type {
 } from "./types";
 import { effectiveCapabilityIds } from "./profileInheritance";
 import { customPluginsRoot, readProfileStore } from "./profileStorage";
-import { backupsDir, pathExists } from "./storage";
+import { backupsDir, pathExists, readTextIfExists } from "./storage";
+import { codexCopyIsStale } from "./codexInstructions";
 
 /**
  * `caps doctor`: a read-only audit of the catalog, profiles and assignments.
@@ -335,6 +336,24 @@ async function checkAssignments(audit: Audit): Promise<DoctorIssue[]> {
         hint: `caps -C ${shellArg(assignment.projectPath)} profiles deactivate --yes`
       });
       continue;
+    }
+    if (assignment.state !== "pending" && assignment.codexInstructions && profile) {
+      const claude = await readTextIfExists(path.join(assignment.projectPath, "CLAUDE.local.md"));
+      const codex = await readTextIfExists(path.join(assignment.projectPath, "AGENTS.override.md"));
+      const stale =
+        claude !== undefined &&
+        codex !== undefined &&
+        (await codexCopyIsStale(claude, codex, assignment.projectPath, audit.ctx.homeDir).catch(() => false));
+      if (stale) {
+        issues.push({
+          severity: "info",
+          code: "assignment-imports-changed",
+          profileId: assignment.profileId,
+          projectPath: assignment.projectPath,
+          message: `A file imported by profile "${profile.name}" instructions changed; Codex in ${assignment.projectPath} still sees the old copy.`,
+          hint: `caps -C ${shellArg(assignment.projectPath)} profiles apply ${shellArg(profile.name)}  (or just cx there)`
+        });
+      }
     }
     if (assignment.state === "pending" && profile) {
       issues.push({

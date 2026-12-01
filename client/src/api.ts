@@ -184,6 +184,21 @@ export async function forkPlugin(id: string, name?: string): Promise<Capability>
   return apiJson(`/api/catalog/plugins/${encodeURIComponent(id)}/fork`, "POST", { name });
 }
 
+export interface InstructionSourceFile {
+  path: string;
+  role: "source" | "import";
+  exists: boolean;
+  content: string;
+}
+
+export async function getInstructionSourceFiles(id: string): Promise<InstructionSourceFile[]> {
+  return apiGet(`/api/catalog/${encodeURIComponent(id)}/source-files`);
+}
+
+export async function saveInstructionSourceFile(id: string, path: string, content: string): Promise<{ synced: boolean }> {
+  return apiJson(`/api/catalog/${encodeURIComponent(id)}/source-files`, "PUT", { path, content });
+}
+
 export async function getPluginFiles(id: string): Promise<string[]> {
   return apiGet(`/api/catalog/plugins/${encodeURIComponent(id)}/files`);
 }

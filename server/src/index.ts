@@ -280,6 +280,17 @@ export function buildServer(ctx: RuntimeContext = createRuntimeContext()): Fasti
     return profiles.syncCapabilities(body.ids, { dryRun: body.dryRun });
   });
 
+  app.get("/api/catalog/:id/source-files", async (request) => {
+    const params = z.object({ id: z.string() }).parse(request.params);
+    return profiles.listInstructionSourceFiles(params.id);
+  });
+
+  app.put("/api/catalog/:id/source-files", async (request) => {
+    const params = z.object({ id: z.string() }).parse(request.params);
+    const body = z.object({ path: z.string(), content: z.string() }).parse(request.body);
+    return profiles.writeInstructionSourceFile(params.id, body.path, body.content);
+  });
+
   app.post("/api/catalog/plugins/sync", async () => profiles.syncInstalledPlugins());
 
   app.post("/api/catalog/plugins/:id/fork", async (request) => {

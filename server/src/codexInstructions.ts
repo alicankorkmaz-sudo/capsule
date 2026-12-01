@@ -78,3 +78,59 @@ function resolveImport(raw: string, baseDir: string, homeDir: string): string {
   if (raw === "~" || raw.startsWith("~/")) return path.join(homeDir, raw.slice(1));
   return path.resolve(baseDir, raw);
 }
+
+export interface InstructionImport {
+  /** Resolved absolute path. */
+  path: string;
+  exists: boolean;
+}
+
+/**
+ * Every file the text pulls in through `@path` imports, followed recursively
+ * the same way `expandInstructionImports` does. With `absoluteOnly`, top-level
+ * imports relative to `baseDir` are skipped (they resolve per project).
+ */
+export async function listInstructionImports(
+  text: string,
+  baseDir: string,
+  homeDir: string = os.homedir(),
+  options: { absoluteOnly?: boolean } = {}
+): Promise<InstructionImport[]> {
+  const found = new Map<string, InstructionImport>();
+  const visit = async (body: string, dir: string, chain: string[], top: boolean): Promise<void> => {
+    let fence: string | undefined;
+    for (const line of body.split("\n")) {
+      const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line);
+      if (fenceMatch) {
+        if (!fence) fence = fenceMatch[1][0];
+        else if (fenceMatch[1][0] === fence) fence = undefined;
+        continue;
+      }
+      const importMatch = fence ? null : /^\s*@(\S+)\s*$/.exec(line);
+      if (!importMatch) continue;
+      const raw = importMatch[1];
+      if (top && options.absoluteOnly && !(raw === "~" || raw.startsWith("~/") || path.isAbsolute(raw))) continue;
+      const target = resolveImport(raw, dir, homeDir);
+      if (chain.includes(target) || chain.length >= MAX_IMPORT_DEPTH || found.has(target)) continue;
+      const content = await readTextIfExists(target).catch(() => undefined);
+      found.set(target, { path: target, exists: content !== undefined });
+      if (content !== undefined) await visit(content, path.dirname(target), [...chain, target], false);
+    }
+  };
+  await visit(text, baseDir, [], true);
+  return [...found.values()];
+}
+
+/**
+ * True when re-expanding the Claude instructions now would give Codex a
+ * different text than the one on disk, i.e. an imported file changed.
+ */
+export async function codexCopyIsStale(
+  claudeText: string,
+  codexText: string,
+  baseDir: string,
+  homeDir: string = os.homedir()
+): Promise<boolean> {
+  const expanded = await expandInstructionImports(claudeText, baseDir, homeDir);
+  return expanded.text !== codexText;
+}

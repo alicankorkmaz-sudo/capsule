@@ -293,6 +293,7 @@ code, textarea.codeArea { font-family: "SFMono-Regular", Consolas, monospace; }
 .fileTree { overflow: auto; padding: 7px; border-right: 1px solid var(--line); background: var(--surface-2); }
 .fileTree button { width:100%;display:flex;align-items:center;gap:7px;padding:7px;border:0;border-radius:5px;color:var(--muted);background:transparent;font-family:monospace;font-size:10px;text-align:left; }
 .fileTree button.active { color: var(--accent); background: var(--accent-soft); }
+.fileTree button small { margin-left:auto;opacity:.7;font-size:9px; }
 .fileEditor { min-width: 0; display:flex;flex-direction:column; }
 .fileTitle { padding:10px 12px;border-bottom:1px solid var(--line);color:var(--muted);font-family:monospace;font-size:10px; }
 .pluginCode { flex:1;min-height:540px!important;border:0!important;border-radius:0!important;resize:none!important; }

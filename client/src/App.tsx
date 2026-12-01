@@ -67,7 +67,10 @@ import {
   updateCapability,
   updateProfile,
   validatePlugin,
-  type CapabilityDraft
+  getInstructionSourceFiles,
+  saveInstructionSourceFile,
+  type CapabilityDraft,
+  type InstructionSourceFile
 } from "./api";
 import type {
   ApplyPreview,
@@ -96,6 +99,7 @@ type Editor =
   | { type: "plugin"; item: Capability; files: string[]; selected?: string; content?: string }
   | { type: "apply"; preview: ApplyPreview; action: "apply" | "launch"; launch: LaunchOptions }
   | { type: "sync"; ids?: string[] }
+  | { type: "source-files"; item: Capability; files: InstructionSourceFile[]; selected: string; drafts: Record<string, string> }
   | { type: "prune" };
 type Notice = { text: string; tone?: "success" | "warn"; action?: { label: string; onClick: () => void } };
 type Confirmation = { title: string; body: React.ReactNode; confirmLabel: string; danger?: boolean; onConfirm: () => void };
@@ -117,7 +121,7 @@ const SEVERITY_META: Record<DoctorSeverity, { label: string; icon: typeof Info }
 
 const STATE_META: Record<"applied" | "pending" | "drifted", { label: string; detail: string }> = {
   applied: { label: "Up to date", detail: "The project files match this profile." },
-  pending: { label: "Needs reapply", detail: "The profile changed since it was applied. Reapply to update the project files." },
+  pending: { label: "Needs reapply", detail: "The profile, or a file its instructions import, changed since it was applied. Reapply to update the project files." },
   drifted: { label: "Edited outside Capsule", detail: "The generated files were changed by hand. Reapplying replaces them after a backup." }
 };
 
@@ -309,6 +313,16 @@ export function App() {
     }
   };
 
+  const editSourceFiles = async (item: Capability) => {
+    try {
+      const files = await getInstructionSourceFiles(item.id);
+      if (!files.length) { setError("This instruction has no linked source file or absolute @imports to edit."); return; }
+      setEditor({ type: "source-files", item, files, selected: files[0].path, drafts: Object.fromEntries(files.map((file) => [file.path, file.content])) });
+    } catch (err) {
+      setError(message(err));
+    }
+  };
+
   const confirm = (next: Confirmation) => setConfirmation(next);
 
   return (
@@ -422,6 +436,7 @@ export function App() {
             onAdd={(kind) => setEditor({ type: "capability", kind })}
             onEdit={(item) => void editCapability(item)}
             onSync={(item) => setEditor({ type: "sync", ids: [item.id] })}
+            onEditSources={(item) => void editSourceFiles(item)}
             onFork={(item) => void run(async () => { await forkPlugin(item.id); }, "Editable plugin copy created.")}
             onDelete={(item) => confirm({
               title: `Delete “${item.name}”?`,
@@ -561,6 +576,24 @@ export function App() {
             await syncCapabilities(ids);
             setEditor(null);
           }, `${ids.length} ${ids.length === 1 ? "capability" : "capabilities"} updated from source. Reapply profiles that use them to update projects.`)}
+        />
+      )}
+      {editor?.type === "source-files" && (
+        <SourceFilesEditor
+          state={editor}
+          busy={busy}
+          onChange={setEditor}
+          onClose={() => setEditor(null)}
+          onSave={(file, content) => void run(async () => {
+            const result = await saveInstructionSourceFile(editor.item.id, file, content);
+            const files = await getInstructionSourceFiles(editor.item.id);
+            setEditor({ ...editor, files, drafts: { ...Object.fromEntries(files.map((entry) => [entry.path, entry.content])), ...editor.drafts, [file]: content } });
+            return {
+              text: `Saved ${baseName(file)}.${result.synced ? " Catalog snapshot updated." : ""} Projects whose instructions use it now show Needs reapply.`,
+              tone: "success",
+              action: { label: "Open profiles", onClick: () => { setEditor(null); setView("profiles"); } }
+            } satisfies Notice;
+          })}
         />
       )}
       {editor?.type === "prune" && (
@@ -851,6 +884,7 @@ function CatalogView(props: {
   onAdd: (kind: CapabilityKind) => void;
   onEdit: (item: Capability) => void;
   onSync: (item: Capability) => void;
+  onEditSources: (item: Capability) => void;
   onFork: (item: Capability) => void;
   onDelete: (item: Capability) => void;
 }) {
@@ -900,6 +934,7 @@ function CatalogView(props: {
             {usedBy.length ? <span className="metaTag">In {usedBy.join(", ")}</span> : usage.effective.has(item.id) ? <span className="metaTag">Inherited only</span> : <span className="metaTag muted">Unused</span>}
           </span>
         </div><span className="kindLabel">{meta.label}</span><div className="rowButtons">
+          {item.kind === "instruction" && <button className="iconBtn" aria-label={`Edit source files of ${item.name}`} title="Edit source files (linked file and @imports)" onClick={() => props.onEditSources(item)}><FileText size={15} /></button>}
           {linked && <button className="iconBtn" aria-label={`Sync ${item.name} from source`} title="Sync from source" onClick={() => props.onSync(item)}><RefreshCw size={15} /></button>}
           {item.kind === "installed-plugin" && <button className="secondaryBtn small" onClick={() => props.onFork(item)}><Copy size={14} />Custom copy</button>}
           {item.kind !== "installed-plugin" && <button className="iconBtn" aria-label={`Edit ${item.name}`} title="Edit" onClick={() => props.onEdit(item)}><ChevronRight size={16} /></button>}
@@ -1266,6 +1301,19 @@ function PluginEditor(props: { state: Extract<Editor, { type: "plugin" }>; onCha
   return <Drawer title={`Plugin · ${props.state.item.name}`} onClose={props.onClose} wide>
     <div className="pluginWorkspace"><div className="fileTree">{props.state.files.map((file) => <button className={props.state.selected === file ? "active" : ""} key={file} onClick={() => void selectFile(file)}><Code2 size={13} />{file}</button>)}</div><div className="fileEditor">{props.state.selected ? <><div className="fileTitle">{props.state.selected}</div><textarea className="codeArea pluginCode" value={props.state.content ?? ""} onChange={(e) => props.onChange({ ...props.state, content: e.target.value })} /></> : <div className="emptyState">Select a text file to edit.</div>}</div></div>
     <div className="drawerFooter"><button className="dangerBtn" disabled={!props.state.selected} onClick={props.onDelete}><Trash2 size={16} />Delete file</button><button className="secondaryBtn" onClick={props.onCreate}><Plus size={16} />New file</button><button className="secondaryBtn" onClick={props.onValidate}><Check size={16} />Validate</button><button className="primaryBtn" disabled={!props.state.selected} onClick={() => props.state.selected && props.onSave(props.state.selected, props.state.content ?? "")}><Save size={16} />Save file</button></div>
+  </Drawer>;
+}
+
+function SourceFilesEditor(props: { state: Extract<Editor, { type: "source-files" }>; busy: boolean; onChange: (state: Editor) => void; onClose: () => void; onSave: (file: string, content: string) => void }) {
+  const { state } = props;
+  const current = state.files.find((file) => file.path === state.selected);
+  const draft = state.drafts[state.selected] ?? "";
+  const dirty = (file: InstructionSourceFile) => (state.drafts[file.path] ?? "") !== file.content;
+  return <Drawer title={`Source files · ${state.item.name}`} onClose={props.onClose} wide>
+    <p className="drawerIntro">Edit the real files behind this instruction. Claude reads <code>@imports</code> live; Codex gets an inlined copy, so projects using this instruction show <strong>Needs reapply</strong> after you save. A backup is taken before every write.</p>
+    <div className="pluginWorkspace"><div className="fileTree">{state.files.map((file) => <button className={state.selected === file.path ? "active" : ""} key={file.path} title={file.path} onClick={() => props.onChange({ ...state, selected: file.path })}><FileText size={13} />{baseName(file.path)}{dirty(file) ? " •" : ""}<small>{file.role === "source" ? "linked source" : file.exists ? "import" : "import · missing"}</small></button>)}</div>
+      <div className="fileEditor">{current ? <><div className="fileTitle">{current.path}</div><textarea className="codeArea pluginCode" value={draft} onChange={(e) => props.onChange({ ...state, drafts: { ...state.drafts, [state.selected]: e.target.value } })} /></> : <div className="emptyState">Select a file to edit.</div>}</div></div>
+    <div className="drawerFooter"><button className="secondaryBtn" onClick={props.onClose}>Close</button><button className="primaryBtn" disabled={props.busy || !current || !dirty(current)} onClick={() => props.onSave(state.selected, draft)}><Save size={16} />Save file</button></div>
   </Drawer>;
 }
 

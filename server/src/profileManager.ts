@@ -36,7 +36,12 @@ import {
   writeProfileStore,
   writeWorkspaceFile
 } from "./profileStorage";
-import { CODEX_DOC_MAX_BYTES, expandInstructionImports } from "./codexInstructions";
+import {
+  CODEX_DOC_MAX_BYTES,
+  codexCopyIsStale,
+  expandInstructionImports,
+  listInstructionImports
+} from "./codexInstructions";
 import {
   assertValidExtends,
   directChildren,
@@ -161,6 +166,13 @@ interface ImportDescriptor {
   name: string;
   sourcePath: string;
   meta: Record<string, unknown>;
+}
+
+export interface InstructionSourceFile {
+  path: string;
+  role: "source" | "import";
+  exists: boolean;
+  content: string;
 }
 
 export class ProfileManager {
@@ -1310,17 +1322,64 @@ export class ProfileManager {
     const result: ProjectAssignment[] = [];
     for (const assignment of Object.values(store.assignments)) {
       const currentHash = await this.projectHash(assignment.projectPath, assignment.codexInstructions);
-      result.push({
-        ...assignment,
-        state:
-          assignment.state === "pending"
-            ? "pending"
-            : currentHash === assignment.appliedHash
-              ? "applied"
-              : "drifted"
-      });
+      let state: ProjectAssignment["state"] =
+        assignment.state === "pending" ? "pending" : currentHash === assignment.appliedHash ? "applied" : "drifted";
+      // A file the instructions import changed: Claude follows the import
+      // live, but Codex holds an inlined copy that is now out of date.
+      if (state === "applied" && assignment.codexInstructions && (await this.importsChanged(assignment.projectPath))) {
+        state = "pending";
+      }
+      result.push({ ...assignment, state });
     }
     return result.sort((left, right) => left.projectPath.localeCompare(right.projectPath));
+  }
+
+  private async importsChanged(projectPath: string): Promise<boolean> {
+    const claude = await readTextIfExists(projectInstructionsPath(projectPath));
+    const codex = await readTextIfExists(projectCodexInstructionsPath(projectPath));
+    if (claude === undefined || codex === undefined) return false;
+    return codexCopyIsStale(claude, codex, projectPath, this.ctx.homeDir).catch(() => false);
+  }
+
+  /**
+   * The files behind an instruction that can be edited in place: its linked
+   * source file and every file pulled in through absolute or `~` imports.
+   */
+  async listInstructionSourceFiles(id: string): Promise<InstructionSourceFile[]> {
+    const store = await readProfileStore(this.ctx);
+    const item = store.capabilities[id];
+    if (!item || item.kind !== "instruction") throw new Error("Instruction not found.");
+    const files = new Map<string, InstructionSourceFile>();
+    const add = async (filePath: string, role: InstructionSourceFile["role"]) => {
+      if (files.has(filePath)) return;
+      const content = await readTextIfExists(filePath).catch(() => undefined);
+      files.set(filePath, { path: filePath, role, exists: content !== undefined, content: content ?? "" });
+    };
+    if (item.sourcePath) {
+      const source = path.resolve(item.sourcePath);
+      await add(source, "source");
+      const text = files.get(source)!.content;
+      for (const found of await listInstructionImports(text, path.dirname(source), this.ctx.homeDir)) {
+        await add(found.path, "import");
+      }
+    }
+    for (const found of await listInstructionImports(item.content, this.ctx.homeDir, this.ctx.homeDir, {
+      absoluteOnly: true
+    })) {
+      await add(found.path, "import");
+    }
+    return [...files.values()];
+  }
+
+  /** Write one of `listInstructionSourceFiles`; the linked source re-syncs the snapshot. */
+  async writeInstructionSourceFile(id: string, filePath: string, content: string): Promise<{ synced: boolean }> {
+    const target = path.resolve(filePath);
+    const entry = (await this.listInstructionSourceFiles(id)).find((file) => file.path === target);
+    if (!entry) throw new Error("That file is not a source or import of this instruction.");
+    await writeTextFileSafe(this.ctx, target, content, `edit instruction source ${target}`);
+    if (entry.role !== "source") return { synced: false };
+    const [result] = await this.syncCapabilities([id]);
+    return { synced: result?.status === "updated" };
   }
 
   /**
